@@ -16,6 +16,14 @@ export async function api(method, path, body, { raw = false, headers = {} } = {}
   try { res = await fetch('/api/v1' + path, init); } catch {
     throw Object.assign(new Error("Can't reach Stash. Check your connection."), { code: 'offline' });
   }
+  if (res.status === 401 && !res.redirected) {
+    // A setup problem (missing secret, wrong AUD or email) is not fixed by signing in again,
+    // so show the server's reason instead of the sign-in prompt.
+    const info = await res.clone().json().catch(() => ({}));
+    if (info.code && info.code !== 'signin') {
+      throw Object.assign(new Error(`Stash isn't set up right: ${info.error}`), { code: info.code });
+    }
+  }
   if (res.status === 401 || (res.redirected && !res.url.includes('/api/'))) {
     $('#signin').hidden = false;
     throw Object.assign(new Error('Sign in again'), { code: 'signin' });
