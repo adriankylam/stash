@@ -1,18 +1,24 @@
 /*
- * Mini-apps shared script v1.3.0
+ * Mini-apps shared script v1.4.0
  * Master copy: github.com/adriankylam/mini-apps-shared. Do not edit an app's
  * copy directly.
  *
  * Load it in <head> as a normal (not module, not deferred) script so the saved
  * theme is applied before first paint:
- *   <script src="shared/mini.1.3.0.js"></script>
+ *   <script src="shared/mini.1.4.0.js"></script>
  * Optional: data-legacy-key="app:settings" migrates a theme the app saved
  * before it used this script (a "light"/"dark" string, or JSON with .theme).
  *
- * Theme modes are "system", "light" and "dark". The mode is stored in
- * localStorage under "mini:theme" and shown as <html data-theme="light|dark">
- * (no attribute means follow the system). No network requests, no inline
- * styles, so it works under strict Content Security Policies.
+ * Theme modes are "system", "light" and "dark". The mode is shown as
+ * <html data-theme="light|dark"> (no attribute means follow the system).
+ * Since 1.4.0 it is shared by every app: it is kept in the cookie
+ * "mini_theme" on Domain=adrianlam.com (host-only elsewhere, such as
+ * localhost), so a choice made in one app shows in all the others, including
+ * tabs already open (re-checked when a tab comes back into view). The cookie
+ * wins over this site's own copy in localStorage "mini:theme", which is kept
+ * in step. Before any app wrote the cookie, the first app that has a saved
+ * light or dark choice seeds it. No network requests, no inline styles, so it
+ * works under strict Content Security Policies (cookies are not covered by CSP).
  *
  * API for app code:
  *   MiniTheme.get()        -> "system" | "light" | "dark"
@@ -56,6 +62,8 @@
   'use strict';
 
   var KEY = 'mini:theme';
+  var COOKIE = 'mini_theme';
+  var MAX_AGE = 400 * 24 * 3600;  // the longest browsers keep a cookie; renewed on every visit
   var MODES = ['system', 'light', 'dark'];
   var LABEL = { system: 'System', light: 'Light', dark: 'Dark' };
   var root = document.documentElement;
@@ -63,7 +71,55 @@
   var script = document.currentScript;
   var mode = 'system';
 
+  // The shared cookie: on adrianlam.com and all its subdomains, so every app
+  // sees the same choice. Elsewhere (localhost, other domains) it stays on
+  // the one host.
+  function sharedDomain() {
+    var host = location.hostname;
+    return host === 'adrianlam.com' || /\.adrianlam\.com$/.test(host) ? 'adrianlam.com' : '';
+  }
+
+  function readCookie() {
+    try {
+      var parts = document.cookie.split(';');
+      for (var i = 0; i < parts.length; i++) {
+        var pair = parts[i].replace(/^\s+/, '');
+        if (pair.indexOf(COOKIE + '=') === 0) {
+          var value = pair.slice(COOKIE.length + 1);
+          if (MODES.indexOf(value) >= 0) return value;
+        }
+      }
+    } catch (e) { /* cookies unavailable (sandboxed frame) */ }
+    return null;
+  }
+
+  function writeCookie(value) {
+    try {
+      var domain = sharedDomain();
+      document.cookie = COOKIE + '=' + value + '; Path=/; Max-Age=' + MAX_AGE + '; SameSite=Lax' +
+        (domain ? '; Domain=' + domain : '') + (location.protocol === 'https:' ? '; Secure' : '');
+    } catch (e) { /* not saved, still applied */ }
+  }
+
+  function writeLocal(value) {
+    try { localStorage.setItem(KEY, value); } catch (e) { /* storage unavailable */ }
+  }
+
   function read() {
+    var shared = readCookie();
+    if (shared) {
+      writeCookie(shared);  // renew, so it never runs out while in use
+      writeLocal(shared);
+      return shared;
+    }
+    var local = readLocal();
+    // Seed the shared cookie with an app's old light or dark choice. "system"
+    // is the default anyway, so it doesn't claim the cookie for everyone.
+    if (local !== 'system') writeCookie(local);
+    return local;
+  }
+
+  function readLocal() {
     try {
       var saved = localStorage.getItem(KEY);
       if (MODES.indexOf(saved) >= 0) return saved;
@@ -124,8 +180,10 @@
   function set(next) {
     if (MODES.indexOf(next) < 0) next = 'system';
     mode = next;
-    // "system" is stored too, so an old app setting is never migrated again.
-    try { localStorage.setItem(KEY, mode); } catch (e) { /* not saved, still applied */ }
+    // "system" is stored too, so an old app setting is never migrated again
+    // and the choice reaches every app.
+    writeCookie(mode);
+    writeLocal(mode);
     apply(true);
   }
 
@@ -245,6 +303,22 @@
   window.addEventListener('storage', function (e) {
     if (e.key === KEY || e.key === null) { mode = read(); apply(true); }
   });
+
+  // Another app changed the shared choice: pick it up when this tab comes
+  // back into view (or at once where the browser reports cookie changes).
+  function recheck() {
+    var shared = readCookie();
+    if (!shared || shared === mode) return;
+    mode = shared;
+    writeLocal(mode);
+    apply(true);
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) recheck(); });
+  window.addEventListener('pageshow', recheck);
+  window.addEventListener('focus', recheck);
+  try {
+    if (window.cookieStore && cookieStore.addEventListener) cookieStore.addEventListener('change', recheck);
+  } catch (e) { /* not supported */ }
 
   // Header-less links (?solo) hide the app switcher, like the site bar.
   try {
