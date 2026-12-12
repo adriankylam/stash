@@ -20,7 +20,7 @@
   "keep_vars": true,
   "d1_databases": [
     // Fill in the id of the D1 database named "stash" (Workers & Pages > D1).
-    { "binding": "DB", "database_name": "stash", "database_id": "REPLACE_WITH_STASH_D1_ID" }
+    { "binding": "DB", "database_name": "stash", "database_id": "84d11115-77f8-4252-9a18-1dc49870b484" }
   ],
   // Receipts attached to transactions. Without the bucket the app works, minus attachments.
   "r2_buckets": [
