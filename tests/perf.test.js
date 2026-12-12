@@ -80,3 +80,18 @@ test('periods and financial years', () => {
   assert.equal(fyOf('2026-06-30'), '2025-26');
   assert.equal(fyOf('2026-07-01'), '2026-27');
 });
+
+test('market hours for live price updates', async () => {
+  const { marketOpen, marketOf } = await import('../public/assets/perf.js');
+  const vas = { ticker: 'VAS.AX', currency: 'AUD', feed: 'yahoo', kind: 'etf' };
+  assert.equal(marketOf(vas), 'AU');
+  assert.equal(marketOf({ ticker: 'VOO', currency: 'USD' }), 'US');
+  // Thu 11 Dec 2025 02:00 UTC = 1 pm Sydney (open); 08:00 UTC = 7 pm (closed); Sat closed.
+  assert.equal(marketOpen(vas, new Date('2025-12-11T02:00:00Z')), true);
+  assert.equal(marketOpen(vas, new Date('2025-12-11T08:00:00Z')), false);
+  assert.equal(marketOpen(vas, new Date('2025-12-13T02:00:00Z')), false);
+  // 3 pm New York on a Wednesday.
+  assert.equal(marketOpen({ ticker: 'VOO', currency: 'USD', feed: 'yahoo' }, new Date('2025-12-10T20:00:00Z')), true);
+  assert.equal(marketOpen({ kind: 'crypto', feed: 'coingecko' }, new Date('2025-12-13T02:00:00Z')), true);
+  assert.equal(marketOpen({ ...vas, feed: 'manual' }, new Date('2025-12-11T02:00:00Z')), false);
+});

@@ -417,3 +417,29 @@ export function rebalance(classes, values, total = null) {
   visit('', 0, 1);
   return { rows: out, total: round(total), assigned: round(whole) };
 }
+
+// Is this security's market open now (plus ~20 minutes for delayed prices)? Crypto: always.
+// [time zone, open, close] in minutes after local midnight, weekdays.
+const MARKETS = {
+  AU: ['Australia/Sydney', 600, 980], US: ['America/New_York', 570, 960], CA: ['America/Toronto', 570, 960],
+  GB: ['Europe/London', 480, 990], EU: ['Europe/Berlin', 540, 1050], NZ: ['Pacific/Auckland', 600, 1005],
+  JP: ['Asia/Tokyo', 540, 930], HK: ['Asia/Hong_Kong', 570, 970], SG: ['Asia/Singapore', 540, 1020],
+};
+const SUFFIX = { AX: 'AU', AU: 'AU', L: 'GB', LON: 'GB', TO: 'CA', V: 'CA', NZ: 'NZ', T: 'JP', HK: 'HK', SI: 'SG', DE: 'EU', F: 'EU', PA: 'EU', AS: 'EU', MI: 'EU', MC: 'EU', SW: 'EU', US: 'US' };
+const CCY_MARKET = { AUD: 'AU', USD: 'US', CAD: 'CA', GBP: 'GB', GBp: 'GB', EUR: 'EU', CHF: 'EU', NZD: 'NZ', JPY: 'JP', HKD: 'HK', SGD: 'SG' };
+export function marketOf(s) {
+  const t = String(s.feed_ticker || s.ticker || '');
+  const m = t.match(/\.([A-Z]+)$/);
+  if (m && SUFFIX[m[1]]) return SUFFIX[m[1]];
+  return CCY_MARKET[s.currency] || null;
+}
+export function marketOpen(s, now = new Date()) {
+  if (s.kind === 'crypto' || s.feed === 'coingecko') return true;
+  if (s.kind === 'fx' || s.feed === 'manual' || s.feed === 'frankfurter') return false;
+  const m = MARKETS[marketOf(s)];
+  if (!m) return false;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: m[0], weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now).map((x) => [x.type, x.value]));
+  if (parts.weekday === 'Sat' || parts.weekday === 'Sun') return false;
+  const mins = Number(parts.hour) * 60 + Number(parts.minute);
+  return mins >= m[1] && mins <= m[2] + 20;
+}

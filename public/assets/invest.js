@@ -5,7 +5,7 @@ import { $, $$, h, esc, money, moneyShort, dateText, monthText, toast, dialog, c
 import { S, api, attempt, base, today, go, acctOptions, reload } from './app.js';
 import { addDays } from './dates.js';
 import {
-  TRADE_TYPES, TRADE_LABEL, holdings, performance, monthlyReturns, periodRange, PERIODS, fyOf, realisedSales, rebalance, seriesIndex, cashEffect, sortTrades,
+  TRADE_TYPES, TRADE_LABEL, holdings, performance, monthlyReturns, periodRange, PERIODS, fyOf, realisedSales, rebalance, seriesIndex, cashEffect, sortTrades, marketOpen,
 } from './perf.js';
 
 const I = { data: null, prices: new Map(), priceFrom: new Map(), refreshed: 0 };
@@ -206,7 +206,7 @@ async function overview(r) {
 
   const el = h(`<div class="sx-page wide">
     <header class="sx-head"><h1>Investments</h1><div class="sx-head-actions">${portfolioPicker(r.q)}
-      <button class="btn" type="button" data-refresh>${ICONS.sync}<span>Update prices</span></button>
+      <button class="btn" type="button" data-refresh title="Prices also update every 15 minutes while a market is open and this page is in view">${ICONS.sync}<span>Update prices</span></button>
       <button class="btn" type="button" data-newp>New portfolio</button>
       <button class="btn primary" type="button" data-trade>${ICONS.plus}<span>Add trade</span></button></div></header>
     ${tabs('', r.q)}
@@ -894,7 +894,36 @@ function editSecurity(s) {
 }
 
 // ---------- Router ----------
+// ---------- Live updates ----------
+// While an Investments page is open and in view, prices of securities whose market is open
+// are fetched every 15 minutes (crypto any time). Yahoo's ASX prices run ~20 minutes late,
+// so each market's window runs on a little past its close.
+const LIVE_MS = 15 * 60e3;
+let liveTimer = 0;
+function busy() {
+  return document.querySelector('dialog[open]') || (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.closest('.sx-page'));
+}
+async function liveTick() {
+  if (!location.hash.startsWith('#/invest') || location.hash.startsWith('#/invest/import')) { clearInterval(liveTimer); liveTimer = 0; return; }
+  if (document.visibilityState !== 'visible' || !I.data || Date.now() - I.refreshed < LIVE_MS - 30e3) return;
+  const held = new Set(holdings(I.data.trades).filter((p) => p.shares > 1e-9).map((p) => p.security_id));
+  const ids = I.data.securities.filter((s) => (held.has(s.id) || s.watch) && !s.archived && marketOpen(s)).map((s) => s.id);
+  I.refreshed = Date.now();
+  if (!ids.length) return;
+  try {
+    const changed = await refreshPrices({ force: true, quiet: true, ids });
+    if (changed && !busy() && location.hash.startsWith('#/invest')) { saveSnapshot().catch(() => {}); go(location.hash); }
+  } catch (err) { console.warn('Live prices', err.message); }
+}
+function startLive() {
+  if (!I.refreshed) I.refreshed = Date.now();
+  if (liveTimer) return;
+  liveTimer = setInterval(liveTick, 60e3);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && liveTimer) liveTick(); });
+}
+
 export async function invest(r) {
+  startLive();
   const sub = r.args[0] || '';
   if (sub === 'performance') return performancePage(r);
   if (sub === 'allocation') return allocation(r);
