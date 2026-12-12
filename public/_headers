@@ -1,0 +1,23 @@
+# Pages keep Cache-Control no-cache, no-transform: without no-transform, Cloudflare's Bot
+# Fight Mode injects an inline script that the CSP blocks. The page is a shell with no data in
+# it; the data comes from /api/v1 behind Cloudflare Access. Scripts only from this site.
+# Inline style attributes are allowed (meter widths, chart shading); style elements are not.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' https://adrianlam.com; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src https://adrianlam.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cache-Control: no-cache, no-transform
+
+# Icons carry a version in their names, so they can be cached for a year.
+/icons/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# The offline service worker runs under its own policy: script-src 'self' to load the
+# shared engine and connect-src https://adrianlam.com to keep the live shared stylesheet.
+/sw.js
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src 'self' https://adrianlam.com

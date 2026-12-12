@@ -1,0 +1,1 @@
+ci-dry-run No GitHub Actions while Actions minutes are used up (Dec 2026): run npm run check locally before pushing

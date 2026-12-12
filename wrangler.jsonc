@@ -1,0 +1,36 @@
+// Stash: Adrian's money (accounts, transactions, budgets, bills, goals). A Worker with static
+// assets, behind Cloudflare Access. public/ is an empty shell with nothing private in it; all
+// data goes through /api/v1, which the Worker refuses without a valid Access token, so the
+// data stays closed even if the Access policy is missing or wrong. No public links at all.
+{
+  "name": "stash",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-09",
+  // Serve only on the custom domain (added in the dashboard, not here; see the routes
+  // gotcha in the app kit README): no *.workers.dev or preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // Secrets (ACCESS_TEAM, ACCESS_AUD, ALLOWED_EMAIL, optional SERVICE_TOKEN_ID and UP_TOKEN)
+  // are set in the Cloudflare dashboard, never in this repo. Keep them on deploy.
+  "keep_vars": true,
+  "d1_databases": [
+    // Fill in the id of the D1 database named "stash" (Workers & Pages > D1).
+    { "binding": "DB", "database_name": "stash", "database_id": "REPLACE_WITH_STASH_D1_ID" }
+  ],
+  // Receipts attached to transactions. Without the bucket the app works, minus attachments.
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "stash-files" }
+  ],
+  // Per-person API limit. Namespace ids are unique across Adrian's apps (49xx = Stash).
+  "ratelimits": [
+    { "name": "API_LIMIT", "namespace_id": "4901", "simple": { "limit": 600, "period": 60 } }
+  ],
+  // No cron (the account's five are used): due recurring transactions and exchange rates are
+  // done on the first page load of each day.
+  "observability": { "enabled": true }
+}
