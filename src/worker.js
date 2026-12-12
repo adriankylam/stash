@@ -7,6 +7,7 @@ import { error } from './lib/http.js';
 import { verifyAccess, signinReason, reasonCode } from './lib/access.js';
 import { ensureSchema } from './db.js';
 import { makeApi } from './api.js';
+import { recordTime } from './lib/timespent.js';
 
 const api = makeApi();
 // What an Access service token (a future dashboard) may read.
@@ -53,6 +54,7 @@ export async function handle(request, env, ctx, { apiImpl = api } = {}) {
     const { success } = await env.API_LIMIT.limit({ key: `api:${who}` });
     if (!success) return error(429, 'rate_limited', 'Too many requests. Slow down a little.', { headers: { 'retry-after': '60' } });
   }
+  if (url.pathname === '/api/v1/time') return recordTime(request, env, 'stash', who);
 
   try { await ensureSchema(env.DB); } catch (err) {
     console.error('schema upgrade failed', err && err.stack || err);

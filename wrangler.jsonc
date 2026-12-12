@@ -27,6 +27,8 @@
     { "binding": "FILES", "bucket_name": "stash-files" }
   ],
   // Per-person API limit. Namespace ids are unique across Adrian's apps (49xx = Stash).
+  // Time spent per person (src/lib/timespent.js), read by Kennel. Created on first write.
+  "analytics_engine_datasets": [{ "binding": "TIME", "dataset": "app_time" }],
   "ratelimits": [
     { "name": "API_LIMIT", "namespace_id": "4901", "simple": { "limit": 600, "period": 60 } }
   ],
