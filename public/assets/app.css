@@ -280,6 +280,33 @@ i.sw.s2 { background: var(--s2); }
 .sx-files li { padding: 3px 0; }
 .sx-events { margin-top: 8px; }
 
+/* ---------- Investments ---------- */
+.sx-tabs { display: flex; gap: 2px; flex-wrap: wrap; margin: -6px 0 16px; border-bottom: 1px solid var(--mini-line); }
+.sx-tabs a { padding: 7px 12px; color: var(--mini-muted); text-decoration: none; font-weight: 500; font-size: 14px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.sx-tabs a:hover { color: var(--mini-text); }
+.sx-tabs a[aria-current="page"] { color: var(--mini-text); border-bottom-color: var(--mini-accent); }
+.sx-head-actions select { max-width: 220px; }
+.sx-note { padding: 9px 12px; border-radius: 10px; background: var(--mini-surface-2); border: 1px solid var(--mini-line); font-size: 14px; margin: 0 0 14px; }
+.sx-note.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, var(--mini-surface)); }
+.sx-chart .line.l2 { stroke: var(--s2); }
+.sx-chart .dot.d2 { fill: var(--s2); }
+.sx-heat td.num.down { background: color-mix(in srgb, var(--s2) calc(var(--a, 0) * 40%), transparent); }
+.sx-trades tbody tr { cursor: pointer; }
+.sx-trades tbody tr:hover { background: var(--hover); }
+/* Allocation: one bar split into segments with a 2px gap; eight fixed colours in order. */
+.sx-sharebar { display: flex; gap: 2px; height: 14px; margin: 4px 0 12px; }
+.sx-sharebar span { min-width: 2px; border-radius: 0; }
+.sx-sharebar span:first-child { border-radius: 4px 0 0 4px; }
+.sx-sharebar span:last-child { border-radius: 0 4px 4px 0; }
+.sx-sharebar span:only-child { border-radius: 4px; }
+:root { --c0: #257de0; --c1: #f47230; --c2: #00b894; --c3: #f2a600; --c4: #ee7fac; --c5: #008a17; --c6: #6a4ce2; --c7: #ec4647; }
+:root[data-theme="dark"] { --c0: #338ced; --c1: #e76624; --c2: #00a888; --c3: #d28e05; --c4: #e24d8b; --c5: #0aac23; --c6: #9887ef; --c7: #eb6263; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c0: #338ced; --c1: #e76624; --c2: #00a888; --c3: #d28e05; --c4: #e24d8b; --c5: #0aac23; --c6: #9887ef; --c7: #eb6263; } }
+.c0 { background: var(--c0); } .c1 { background: var(--c1); } .c2 { background: var(--c2); } .c3 { background: var(--c3); }
+.c4 { background: var(--c4); } .c5 { background: var(--c5); } .c6 { background: var(--c6); } .c7 { background: var(--c7); }
+i.sw.c0 { background: var(--c0); } i.sw.c1 { background: var(--c1); } i.sw.c2 { background: var(--c2); } i.sw.c3 { background: var(--c3); }
+i.sw.c4 { background: var(--c4); } i.sw.c5 { background: var(--c5); } i.sw.c6 { background: var(--c6); } i.sw.c7 { background: var(--c7); }
+
 /* ---------- Toast, sign-in ---------- */
 .sx-toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); z-index: 70; display: flex; gap: 12px; align-items: center; background: var(--mini-text); color: var(--mini-bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; box-shadow: 0 8px 24px rgb(0 0 0 / .25); opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; max-width: calc(100vw - 32px); }
 .sx-toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }

@@ -10,6 +10,7 @@ import { refreshFx, loadFx } from './fx.js';
 import { budgetMonth, billsFor, checkSchedule, catchUpRecurring } from './plan.js';
 import { importRows, importLedger, exportAll, exportCsv, restoreRows, TABLES } from './imports.js';
 import { upAccounts, upLink, upSync } from './up.js';
+import { investRoutes } from './invest.js';
 
 const ACCOUNT_KINDS = ['bank', 'savings', 'cash', 'credit', 'loan', 'investment'];
 const LIST_MAX = 200;
@@ -247,7 +248,7 @@ async function boot(env, ctx) {
   const jobs = await daily(env, s, today);
   const fromMonth = addMonth(today.slice(0, 7), -12);
   const q = (sql, ...b) => db.prepare(sql).bind(...b).all().then((r) => r.results);
-  const [acc, cats, gl, bl, rc, rl, pr, months, am, totals, fx, dueRec] = await Promise.all([
+  const [acc, cats, gl, bl, rc, rl, pr, months, am, totals, fx, dueRec, ports] = await Promise.all([
     q('SELECT * FROM accounts ORDER BY archived, pos, name'),
     q('SELECT * FROM categories ORDER BY pos, name'),
     q('SELECT * FROM goals ORDER BY archived, pos, name'),
@@ -260,6 +261,7 @@ async function boot(env, ctx) {
     db.prepare('SELECT * FROM totals WHERE id = 1').first(),
     loadFx(env),
     q('SELECT id FROM recurring WHERE active = 1 AND auto = 0 AND next_date <= ?', today),
+    q(`SELECT p.id, p.name, p.account_id, p.cash_account_id, p.currency, p.archived, m.value AS iv FROM portfolios p LEFT JOIN meta m ON m.key = 'invest_values' ORDER BY p.pos`),
   ]);
   if (jobs) s = await settings(env);
   const bs = await billsFor(env, addDays(today, -40), addDays(today, 45), today);
@@ -269,6 +271,8 @@ async function boot(env, ctx) {
     rules: rl.map(parseRule), presets: pr.map((p) => ({ ...p, config: JSON.parse(p.config) })),
     month_totals: months, account_months: am, totals, fx,
     up: { configured: !!env.UP_TOKEN, last: s.up_last_sync },
+    portfolios: ports.map(({ iv, ...p }) => p),
+    invest_values: ports.length && ports[0].iv ? JSON.parse(ports[0].iv) : null,
     who: ctx.who,
   });
 }
@@ -341,7 +345,8 @@ async function bulk(env, input) {
       const chunk = ids.slice(i, i + 90);
       files.push(...(await db.prepare(`SELECT key FROM files WHERE txn_id IN (${chunk.map(() => '?').join(',')})`).bind(...chunk).all()).results.map((r) => r.key));
     }
-    await runBatches(db, ids.map((id) => [db.prepare('DELETE FROM files WHERE txn_id = ?').bind(id), ...deleteStmts(db, id)]));
+    // A trade's cash side can be deleted on its own; the trade stays, without it.
+    await runBatches(db, ids.map((id) => [db.prepare('DELETE FROM files WHERE txn_id = ?').bind(id), db.prepare('UPDATE trades SET txn_id = NULL WHERE txn_id = ?').bind(id), ...deleteStmts(db, id)]));
     if (files.length && env.FILES) await env.FILES.delete(files.map((k) => `files/${k}`));
     return json({ deleted: ids.length });
   }
@@ -364,7 +369,7 @@ async function bulk(env, input) {
       if (has(set, 'category_id') && old.kind !== 'transfer') { patch.category_id = set.category_id || null; patch.splits = null; }
       if (set.add_tag) patch.tags = [...old.tags, set.add_tag];
       if (set.remove_tag) patch.tags = old.tags.filter((t) => t.toLowerCase() !== String(set.remove_tag).toLowerCase());
-      for (const k of ['reconciled', 'pending', 'bill_id', 'goal_id', 'payee', 'account_id', 'date']) if (has(set, k)) patch[k] = set[k];
+      for (const k of ['reconciled', 'pending', 'bill_id', 'goal_id', 'payee', 'account_id', 'date']) if (has(set, k) && !(old.source === 'invest' && (k === 'account_id' || k === 'date'))) patch[k] = set[k];
     }
     const t = normalize(patch, ctx, old);
     groups.push(updateStmts(db, t, ctx));
@@ -444,6 +449,7 @@ async function reconcile(env, id, input) {
 
 async function deleteAccount(env, id, url) {
   const db = env.DB;
+  if (await db.prepare('SELECT 1 FROM portfolios WHERE account_id = ?').bind(id).first()) throw new Bad('is_portfolio', 'This is a portfolio: delete it in Investments');
   const any = await db.prepare('SELECT 1 FROM transactions WHERE account_id = ? OR to_account_id = ? LIMIT 1').bind(id, id).first();
   if (any && url.searchParams.get('with_transactions') !== '1') return error(409, 'has_transactions', 'This account has transactions. Archive it, or delete it with its transactions.');
   // Up to 2,000 transactions per request; the page repeats until done.
@@ -558,11 +564,12 @@ async function resetAll(env, input) {
     for (let i = 0; i < keys.length; i += 1000) await env.FILES.delete(keys.slice(i, i + 1000));
   }
   await db.batch([
-    ...['files', 'lines', 'goal_events', 'transactions', 'month_totals', 'account_months', 'payees', 'budget_months', 'goals', 'bills', 'recurring', 'rules', 'presets', 'categories', 'accounts']
+    ...['files', 'lines', 'goal_events', 'transactions', 'month_totals', 'account_months', 'payees', 'budget_months', 'goals', 'bills', 'recurring', 'rules', 'presets', 'categories', 'accounts',
+      'trades', 'portfolios', 'price_years', 'securities', 'tax_assign', 'tax_classes', 'taxonomies']
       .map((t) => db.prepare(`DELETE FROM ${t}`)),
     db.prepare(`INSERT INTO tx_fts(tx_fts) VALUES ('delete-all')`),
     db.prepare('UPDATE totals SET transactions = 0, files = 0, file_bytes = 0 WHERE id = 1'),
-    db.prepare(`DELETE FROM meta WHERE key IN ('up_last_sync', 'fx', 'daily')`),
+    db.prepare(`DELETE FROM meta WHERE key IN ('up_last_sync', 'fx', 'daily', 'invest_values', 'invest_benchmark')`),
   ]);
   return json({ reset: true });
 }
@@ -612,6 +619,7 @@ export function makeApi() {
   const A = simple(accounts, 'account'), C = simple(categories, 'category'), G = simple(goals, 'goal'), B = simple(bills, 'bill'), R = simple(recurring, 'schedule'), RL = simple(rules, 'rule');
 
   return router({
+    ...investRoutes({ ok, nf, wrap, body }),
     'GET /api/v1/health': async (req, env) => {
       const t = await env.DB.prepare('SELECT transactions, files, file_bytes FROM totals WHERE id = 1').first();
       return ok({ ok: true, app: 'stash', ...t });
@@ -685,6 +693,9 @@ export function makeApi() {
       const old = await getTxn(env.DB, id);
       if (!old) return nf('transaction');
       const input = await body(req);
+      if (old.source === 'invest' && ['date', 'kind', 'account_id', 'to_account_id', 'amount', 'to_amount'].some((k) => has(input, k) && input[k] !== old[k])) {
+        throw new Bad('from_trade', 'This comes from a trade: change the trade in Investments');
+      }
       const c = await loadContext(env, { rules: false });
       const t = normalize(input, c, old);
       await env.DB.batch(updateStmts(env.DB, t, c));

@@ -176,6 +176,54 @@ export const MIGRATIONS = [
     `INSERT OR IGNORE INTO totals (id) VALUES (1)`,
     `INSERT OR IGNORE INTO meta (key, value) VALUES ('installed_at', CAST(strftime('%s', 'now') AS INTEGER) * 1000)`,
   ],
+  // 2: investments (securities, prices, portfolios, trades, classifications)
+  [
+    // A share, ETF, fund, crypto coin, bond, index or exchange rate. price = the latest close
+    // in the security's currency; feed/feed_ticker say where prices come from (src/prices.js).
+    // split_adjusted = the feed divides old prices by later splits (Yahoo does).
+    `CREATE TABLE IF NOT EXISTS securities (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'share', ticker TEXT, isin TEXT,
+      currency TEXT NOT NULL DEFAULT 'AUD', exchange TEXT, feed TEXT NOT NULL DEFAULT 'yahoo', feed_ticker TEXT,
+      split_adjusted INTEGER NOT NULL DEFAULT 1, price REAL, price_date TEXT, prev_price REAL, checked_at INTEGER,
+      feed_error TEXT, events TEXT, watch INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
+      notes TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS securities_ticker ON securities(ticker COLLATE NOCASE)`,
+    `CREATE INDEX IF NOT EXISTS securities_isin ON securities(isin) WHERE isin IS NOT NULL`,
+    // Daily closes, one row per security and year: data = {"MM-DD": close}.
+    `CREATE TABLE IF NOT EXISTS price_years (
+      security_id TEXT NOT NULL, year INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (security_id, year))`,
+    // A portfolio (brokerage account). account_id is its own Stash account (kind investment,
+    // shown at market value); cash_account_id is where trade money comes from and goes to.
+    `CREATE TABLE IF NOT EXISTS portfolios (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, account_id TEXT NOT NULL, cash_account_id TEXT,
+      currency TEXT NOT NULL DEFAULT 'AUD', notes TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0,
+      pos INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+    // Trades: see public/assets/perf.js for the types. Money in cents of the portfolio's
+    // currency; fx = portfolio currency per 1 unit of the security's currency.
+    `CREATE TABLE IF NOT EXISTS trades (
+      id TEXT PRIMARY KEY, portfolio_id TEXT NOT NULL, security_id TEXT, date TEXT NOT NULL, type TEXT NOT NULL,
+      shares REAL NOT NULL DEFAULT 0, amount INTEGER NOT NULL DEFAULT 0, fees INTEGER NOT NULL DEFAULT 0,
+      taxes INTEGER NOT NULL DEFAULT 0, franking INTEGER NOT NULL DEFAULT 0, fx REAL NOT NULL DEFAULT 1, ratio REAL,
+      to_portfolio_id TEXT, txn_id TEXT, note TEXT NOT NULL DEFAULT '', import_hash TEXT, source TEXT,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS trades_portfolio ON trades(portfolio_id, date)`,
+    `CREATE INDEX IF NOT EXISTS trades_security ON trades(security_id, date)`,
+    `CREATE INDEX IF NOT EXISTS trades_txn ON trades(txn_id) WHERE txn_id IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS trades_import ON trades(portfolio_id, import_hash) WHERE import_hash IS NOT NULL`,
+    // Classifications (asset class, region, sector...): a tree of classes with target shares
+    // of their parent, and securities or accounts assigned to classes (weight 0..1).
+    `CREATE TABLE IF NOT EXISTS taxonomies (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, pos INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS tax_classes (
+      id TEXT PRIMARY KEY, taxonomy_id TEXT NOT NULL, parent_id TEXT, name TEXT NOT NULL, color TEXT,
+      target REAL, pos INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE INDEX IF NOT EXISTS tax_classes_tax ON tax_classes(taxonomy_id, pos)`,
+    `CREATE TABLE IF NOT EXISTS tax_assign (
+      taxonomy_id TEXT NOT NULL, class_id TEXT NOT NULL, item_id TEXT NOT NULL, weight REAL NOT NULL DEFAULT 1,
+      PRIMARY KEY (class_id, item_id))`,
+    `CREATE INDEX IF NOT EXISTS tax_assign_tax ON tax_assign(taxonomy_id)`,
+  ],
 ];
 
 let ready = null; // per isolate: the schema check runs once

@@ -45,9 +45,15 @@ export async function editTxn(id, preset = {}) {
       <label class="sx-switch"><input type="checkbox" name="pending"${t.pending ? ' checked' : ''}> Pending (not cleared by the bank yet)</label>
       <label class="sx-switch"><input type="checkbox" name="reconciled"${t.reconciled ? ' checked' : ''}> Reconciled with a statement</label>
       ${isNew ? '' : `<div class="sx-files"><h3>Receipts and files</h3><ul data-files>${(t.file_list || []).map(fileLi).join('')}</ul><label class="btn small">${ICONS.clip}<span>Attach a file</span><input type="file" hidden data-file></label></div>
-      <p class="muted small">${esc([t.source && `From ${t.source === 'up' ? 'Up' : t.source === 'recurring' ? 'a recurring schedule' : t.source === 'firefly' ? 'Firefly III' : 'an import'}`, t.external_id && 'bank id ' + t.external_id].filter(Boolean).join(' · '))}</p>`}
+      <p class="muted small">${esc([t.source && `From ${t.source === 'up' ? 'Up' : t.source === 'recurring' ? 'a recurring schedule' : t.source === 'firefly' ? 'Firefly III' : t.source === 'invest' ? 'a trade' : 'an import'}`, t.external_id && 'bank id ' + t.external_id].filter(Boolean).join(' · '))}</p>`}
     </details>
   </div>`);
+  if (t.source === 'invest') {
+    // The money side of a trade: change it from the trade.
+    body.prepend(h(`<p class="sx-note">This is the money side of a trade. Change the amount, date or accounts by editing the trade in <a href="#/invest/trades">Investments</a>.</p>`));
+    for (const n of ['amount', 'date', 'account_id', 'to_account_id', 'to_amount']) { const e = body.querySelector(`[name=${n}]`); if (e) e.disabled = true; }
+    for (const b of body.querySelectorAll('[data-kind]')) b.disabled = true;
+  }
   const dlg = dialog({
     title: isNew ? 'Add a transaction' : 'Edit transaction',
     body,

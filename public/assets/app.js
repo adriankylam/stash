@@ -58,6 +58,17 @@ export async function reload({ render = true } = {}) {
 export const L = { acct: new Map(), cat: new Map(), bill: new Map(), goal: new Map(), catKids: () => '' };
 function index() {
   const d = S.data;
+  // A portfolio's account shows its market value (worked out on the Investments page and
+  // saved), not the money moved in and out of it.
+  const iv = d.invest_values && d.invest_values.values;
+  for (const p of d.portfolios || []) {
+    const a = d.accounts.find((x) => x.id === p.account_id);
+    if (!a) continue;
+    a.portfolio_id = p.id;
+    if (a.cash_balance == null) a.cash_balance = a.balance;
+    const v = iv && iv[a.id];
+    if (v) { const r = a.currency === d.settings.base_currency ? 1 : d.fx.rates[a.currency] || 1; a.balance = Math.round(v.now * r); }
+  }
   L.acct = new Map(d.accounts.map((a) => [a.id, a]));
   L.cat = new Map(d.categories.map((c) => [c.id, c]));
   L.bill = new Map(d.bills.map((b) => [b.id, b]));
@@ -113,6 +124,7 @@ const NAV = [
   ['dashboard', 'Overview', 'home'],
   ['tx', 'Transactions', 'list'],
   ['accounts', 'Accounts', 'bank'],
+  ['invest', 'Investments', 'trend'],
   ['budgets', 'Budgets', 'pie'],
   ['bills', 'Bills', 'bill'],
   ['goals', 'Goals', 'goal'],
@@ -174,7 +186,7 @@ async function start() {
     if (e.key === '/' ) { const f = $('#main input[type=search]'); if (f) { e.preventDefault(); f.focus(); } }
     if (e.key === 'g') { awaitingG = true; setTimeout(() => { awaitingG = false; }, 1200); return; }
     if (awaitingG) {
-      const map = { o: '', t: 'tx', a: 'accounts', b: 'budgets', r: 'reports', i: 'import', s: 'settings' };
+      const map = { o: '', t: 'tx', a: 'accounts', v: 'invest', b: 'budgets', r: 'reports', i: 'import', s: 'settings' };
       if (e.key in map) { e.preventDefault(); go('#/' + map[e.key]); }
       awaitingG = false;
     }
@@ -190,6 +202,7 @@ async function start() {
   if (S.data.jobs && S.data.jobs.recurring_made) toast(`Added ${S.data.jobs.recurring_made} recurring transaction${S.data.jobs.recurring_made === 1 ? '' : 's'}`);
   route();
   maybeSyncUp();
+  if (S.data.portfolios && S.data.portfolios.length) import('./invest.js').then((m) => m.background());
 }
 let awaitingG = false;
 

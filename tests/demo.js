@@ -53,5 +53,66 @@ export async function seed(env, { months = 12, end = new Date().toISOString().sl
   rows.sort((a, b) => (a.date < b.date ? -1 : 1));
   for (let i = 0; i < rows.length; i += 100) await must('POST', '/api/v1/transactions', { transactions: rows.slice(i, i + 100) });
   await must('POST', '/api/v1/recurring', { name: 'Gym', freq: 'fortnightly', anchor: `${addMonth(end, 0)}-04`, auto: false, template: { kind: 'expense', account_id: card.id, amount: 3290, payee: 'Gym', category_id: cat('Fitness') } });
+  await seedInvest(must, { everyday, start, rnd });
   return { rows: rows.length };
+}
+
+// Two made-up portfolios with prices drawn as random walks (manual feed: no internet needed).
+async function seedInvest(must, { everyday, rnd }) {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const day = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const port = await must('POST', '/api/v1/invest/portfolios', { name: 'Demo Broker', cash_account_id: everyday.id });
+  const pension = await must('POST', '/api/v1/invest/portfolios', { name: 'Kids account' });
+  const secs = [
+    ['Demo Mining Ltd', 'DMO.AX', 'share', 'AUD', 42, 0.0004, 0.018],
+    ['Demo Bank Corp', 'DBK.AX', 'share', 'AUD', 105, 0.0003, 0.012],
+    ['Demo Australian Shares ETF', 'DAS.AX', 'etf', 'AUD', 92, 0.0003, 0.009],
+    ['Demo World ETF', 'DWX', 'etf', 'USD', 380, 0.0005, 0.010],
+    ['Demo Coin', 'DMC', 'crypto', 'AUD', 30000, 0.001, 0.035],
+  ];
+  const ids = {};
+  for (const [name, ticker, kind, currency, p0, drift, vol] of secs) {
+    const s = await must('POST', '/api/v1/invest/securities', { name, ticker, kind, currency, feed: 'manual' });
+    ids[ticker] = s.id;
+    const rows = [];
+    let p = p0;
+    for (let n = 1100; n >= 0; n--) {
+      const d = day(n);
+      const wd = new Date(d + 'T00:00:00Z').getUTCDay();
+      if (kind !== 'crypto' && (wd === 0 || wd === 6)) continue;
+      p *= 1 + drift + (rnd() - 0.5) * 2 * vol;
+      rows.push({ date: d, close: +p.toFixed(kind === 'crypto' ? 2 : 3) });
+    }
+    await must('POST', `/api/v1/invest/securities/${s.id}/prices`, { rows });
+  }
+  // USD rate for the world ETF.
+  const usd = (await must('GET', '/api/v1/invest')).securities.find((s) => s.kind === 'fx' && s.ticker === 'USD');
+  if (usd) {
+    const rows = [];
+    let r = 1.48;
+    for (let n = 1100; n >= 0; n--) { r *= 1 + (rnd() - 0.5) * 0.008; rows.push({ date: day(n), close: +r.toFixed(4) }); }
+    await must('POST', `/api/v1/invest/securities/${usd.id}/prices`, { rows });
+  }
+  const prices = (await must('GET', `/api/v1/invest/prices?ids=${Object.values(ids).join(',')}`));
+  const px = (t, d) => { const s = prices[ids[t]]; let v = s.closes[0]; for (let i = 0; i < s.dates.length && s.dates[i] <= d; i++) v = s.closes[i]; return v; };
+  const trades = [];
+  const buy = (pid, t, n, d, sh, fee = 995) => trades.push({ portfolio_id: pid, security_id: ids[t], date: day(d), type: 'buy', shares: sh, amount: Math.round(sh * px(t, day(d)) * 100 * (t === 'DWX' ? 1.5 : 1)), fees: fee, fx: t === 'DWX' ? 1.5 : 1 });
+  buy(port.id, 'DMO.AX', 0, 1050, 200); buy(port.id, 'DBK.AX', 0, 1000, 80); buy(port.id, 'DAS.AX', 0, 900, 150);
+  buy(port.id, 'DWX', 0, 700, 20); buy(port.id, 'DAS.AX', 0, 500, 100); buy(port.id, 'DMC', 0, 400, 0.05, 0);
+  buy(port.id, 'DMO.AX', 0, 300, 100); buy(pension.id, 'DAS.AX', 0, 800, 60, 0); buy(pension.id, 'DAS.AX', 0, 200, 40, 0);
+  trades.push({ portfolio_id: port.id, security_id: ids['DMO.AX'], date: day(150), type: 'sell', shares: 120, amount: Math.round(120 * px('DMO.AX', day(150)) * 100), fees: 995 });
+  for (const n of [880, 700, 520, 340, 160]) {
+    trades.push({ portfolio_id: port.id, security_id: ids['DBK.AX'], date: day(n), type: 'dividend', amount: 80 * 230, franking: Math.round(80 * 230 * 0.4286) });
+    trades.push({ portfolio_id: port.id, security_id: ids['DAS.AX'], date: day(n + 20), type: 'dividend', amount: (n > 500 ? 150 : 250) * 95, franking: Math.round((n > 500 ? 150 : 250) * 95 * 0.3) });
+  }
+  await must('POST', '/api/v1/invest/trades', { trades: trades.filter((t) => t.date <= todayStr) });
+  const x = await must('POST', '/api/v1/invest/taxonomies', { template: 'asset_class' });
+  const all = await must('GET', '/api/v1/invest');
+  const cls = all.classes.filter((c) => c.taxonomy_id === x.id);
+  const by = (n) => cls.find((c) => c.name === n).id;
+  await must('PUT', `/api/v1/invest/taxonomies/${x.id}`, { name: 'Asset classes', classes: cls, assign: [
+    { class_id: by('Shares'), item_id: ids['DMO.AX'], weight: 1 }, { class_id: by('Shares'), item_id: ids['DBK.AX'], weight: 1 },
+    { class_id: by('Shares'), item_id: ids['DAS.AX'], weight: 1 }, { class_id: by('Shares'), item_id: ids.DWX, weight: 1 },
+    { class_id: by('Crypto and other'), item_id: ids.DMC, weight: 1 }, { class_id: by('Cash'), item_id: everyday.id, weight: 1 },
+  ] });
 }

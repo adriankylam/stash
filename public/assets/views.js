@@ -18,6 +18,7 @@ export const views = {
   categories: lazy('./setup.js', 'categories'),
   import: lazy('./importer.js', 'importer'),
   settings: lazy('./setup.js', 'settings'),
+  invest: lazy('./invest.js', 'invest'),
 };
 
 export const editTxn = (...a) => import('./txedit.js').then((m) => m.editTxn(...a));
@@ -42,6 +43,11 @@ export function netWorthSeries(months) {
     let total = 0;
     for (const { a, deltas } of byAcct.values()) {
       if (a.opening_date && a.opening_date.slice(0, 7) > m && ![...deltas.keys()].some((k) => k <= m)) continue;
+      // A portfolio: its market value at the month's end, when the Investments page saved it.
+      if (a.portfolio_id) {
+        const v = S.data.invest_values && S.data.invest_values.values[a.id];
+        if (v) { total += m >= today().slice(0, 7) ? v.now : v.months[m] || 0; continue; }
+      }
       // Balance at end of m = current balance - changes after m.
       let after = 0;
       for (const [k, v] of deltas) if (k > m) after += v;
@@ -355,6 +361,7 @@ async function accountsView() {
 async function accountView(r) {
   const a = L.acct.get(r.args[0]);
   if (!a) return h('<div class="sx-page"><h1>Not found</h1><p><a href="#/accounts">Back to accounts</a></p></div>');
+  if (a.portfolio_id) { location.replace(`#/invest?p=${a.portfolio_id}`); return h('<div class="sx-page"></div>'); }
   const months = lastMonths(12);
   const deltas = new Map(S.data.account_months.filter((x) => x.account_id === a.id).map((x) => [x.month, x.delta]));
   const pts = months.map((m) => {

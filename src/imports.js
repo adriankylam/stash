@@ -192,7 +192,8 @@ export async function importLedger(env, body) {
 }
 
 // ---------- Export and restore ----------
-export const TABLES = ['accounts', 'categories', 'budget_months', 'goals', 'bills', 'recurring', 'rules', 'presets', 'payees', 'transactions', 'lines', 'goal_events', 'files'];
+export const TABLES = ['accounts', 'categories', 'budget_months', 'goals', 'bills', 'recurring', 'rules', 'presets', 'payees', 'transactions', 'lines', 'goal_events', 'files',
+  'securities', 'price_years', 'portfolios', 'trades', 'taxonomies', 'tax_classes', 'tax_assign'];
 
 export async function exportAll(env) {
   const db = env.DB;

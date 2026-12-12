@@ -31,6 +31,14 @@ D1 database and R2 bucket. Tests and the local demo use made-up numbers (`tests/
   other layout you pick by hand and save. Also OFX/QFX, QIF, Firefly III's transactions export,
   and live **Up Bank** sync. Duplicates are skipped, and anything that looks like a transaction
   you entered by hand is flagged.
+- **Investments**: shares, ETFs, funds, bonds and crypto held in portfolios, each linked to a
+  cash account. Buys, sells, dividends (with franking credits), fees, taxes, splits, and
+  transfers in, out and between portfolios; the cash side is booked for you. Pages for holdings,
+  performance (time-weighted and money-weighted return, drawdown, monthly returns, compare with
+  an index), allocation by your own classifications with targets and rebalancing, and income and
+  tax (dividends and first-in-first-out capital gains by financial year). Imports broker CSVs
+  (CommSec, SelfWealth, Stake, Pearler, Sharesies, Raiz, or any layout) and Portfolio
+  Performance's CSV export. Portfolio market value counts towards net worth.
 - **Export**: everything as JSON (which Import can restore), or transactions as CSV.
 
 The bank layouts are best guesses at each bank's current export. If a file doesn't fit, pick
@@ -56,6 +64,11 @@ Workers Builds deploys `main`.
 4. A Cloudflare Access application for the whole domain (your email only).
 5. Worker secrets: `ACCESS_TEAM`, `ACCESS_AUD`, `ALLOWED_EMAIL`, and optionally `UP_TOKEN`
    (an Up personal access token, for Up sync).
+6. Optional price-feed keys: `EODHD_KEY` (EOD Historical Data) and `ALPHAVANTAGE_KEY`.
+   Without them, prices come from Yahoo Finance's public chart data (no key; use ASX tickers
+   such as `VAS.AX`), CoinGecko for crypto and Frankfurter for exchange rates. You can also type
+   prices in or import a price CSV. Prices refresh when you open the app (at most 25 securities
+   per request, older than 30 minutes); there's no cron.
 
 ## How it stays inside the free limits
 

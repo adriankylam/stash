@@ -234,5 +234,6 @@ export const ICONS = {
   next: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>',
   sync: '<svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1M4.5 12a7.5 7.5 0 0 1 13-5.1M17.5 3v4h-4M6.5 21v-4h4"/></svg>',
   transfer: '<svg viewBox="0 0 24 24"><path d="M4 8h15M15.5 4.5 19 8l-3.5 3.5M20 16H5M8.5 12.5 5 16l3.5 3.5"/></svg>',
+  trend: '<svg viewBox="0 0 24 24"><path d="M3.5 17.5 9 12l4 4 7.5-8.5M15 7.5h5.5V13"/></svg>',
   dots: '<svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg>',
 };
