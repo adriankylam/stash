@@ -1,24 +1,24 @@
 /*
- * Mini-apps shared script v1.4.0
+ * Mini-apps shared script v1.5.0
  * Master copy: github.com/adriankylam/mini-apps-shared. Do not edit an app's
  * copy directly.
  *
- * Load it in <head> as a normal (not module, not deferred) script so the saved
+ * Load it in <head> as a normal (not module, not deferred) script so the
  * theme is applied before first paint:
- *   <script src="shared/mini.1.4.0.js"></script>
- * Optional: data-legacy-key="app:settings" migrates a theme the app saved
- * before it used this script (a "light"/"dark" string, or JSON with .theme).
+ *   <script src="shared/mini.1.5.0.js"></script>
  *
  * Theme modes are "system", "light" and "dark". The mode is shown as
- * <html data-theme="light|dark"> (no attribute means follow the system).
- * Since 1.4.0 it is shared by every app: it is kept in the cookie
- * "mini_theme" on Domain=adrianlam.com (host-only elsewhere, such as
- * localhost), so a choice made in one app shows in all the others, including
- * tabs already open (re-checked when a tab comes back into view). The cookie
- * wins over this site's own copy in localStorage "mini:theme", which is kept
- * in step. Before any app wrote the cookie, the first app that has a saved
- * light or dark choice seeds it. No network requests, no inline styles, so it
- * works under strict Content Security Policies (cookies are not covered by CSP).
+ * <html data-theme="light|dark"> (no attribute means follow the device).
+ * Since 1.5.0 every app starts on the device's light/dark setting. A light or
+ * dark pick from the theme button is a short override: it is kept in the
+ * cookie "mini_theme_now" on Domain=adrianlam.com (host-only elsewhere, such
+ * as localhost) for at most 6 hours, never renewed, so it reaches every app
+ * open meanwhile and then lapses back to the device. The tab also keeps it in
+ * sessionStorage, for pages where cookies don't work (an iPhone app's web
+ * view). The long-lived 1.4.0 cookie "mini_theme", localStorage "mini:theme"
+ * and data-legacy-key are no longer read; the old cookie and key are removed.
+ * No network requests, no inline styles, so it works under strict Content
+ * Security Policies (cookies are not covered by CSP).
  *
  * API for app code:
  *   MiniTheme.get()        -> "system" | "light" | "dark"
@@ -61,80 +61,91 @@
 (function () {
   'use strict';
 
-  var KEY = 'mini:theme';
-  var COOKIE = 'mini_theme';
-  var MAX_AGE = 400 * 24 * 3600;  // the longest browsers keep a cookie; renewed on every visit
+  var OLD_KEY = 'mini:theme';      // 1.4.0: long-lived, no longer read
+  var OLD_COOKIE = 'mini_theme';   // 1.4.0: long-lived, no longer read
+  var KEY = 'mini:theme-now';      // sessionStorage: this tab's override
+  var COOKIE = 'mini_theme_now';   // the override shared by every app
+  var MAX_AGE = 6 * 3600;          // an override lapses back to the device after this
   var MODES = ['system', 'light', 'dark'];
   var LABEL = { system: 'System', light: 'Light', dark: 'Dark' };
   var root = document.documentElement;
   var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  var script = document.currentScript;
   var mode = 'system';
 
   // The shared cookie: on adrianlam.com and all its subdomains, so every app
-  // sees the same choice. Elsewhere (localhost, other domains) it stays on
+  // sees the same override. Elsewhere (localhost, other domains) it stays on
   // the one host.
   function sharedDomain() {
     var host = location.hostname;
     return host === 'adrianlam.com' || /\.adrianlam\.com$/.test(host) ? 'adrianlam.com' : '';
   }
 
-  function readCookie() {
+  function cookieAttrs(maxAge) {
+    var domain = sharedDomain();
+    return '; Path=/; Max-Age=' + maxAge + '; SameSite=Lax' +
+      (domain ? '; Domain=' + domain : '') + (location.protocol === 'https:' ? '; Secure' : '');
+  }
+
+  function readCookie(name) {
     try {
       var parts = document.cookie.split(';');
       for (var i = 0; i < parts.length; i++) {
         var pair = parts[i].replace(/^\s+/, '');
-        if (pair.indexOf(COOKIE + '=') === 0) {
-          var value = pair.slice(COOKIE.length + 1);
-          if (MODES.indexOf(value) >= 0) return value;
-        }
+        if (pair.indexOf(name + '=') === 0) return pair.slice(name.length + 1);
       }
     } catch (e) { /* cookies unavailable (sandboxed frame) */ }
     return null;
   }
 
-  function writeCookie(value) {
+  // Whether this page can keep cookies at all (an app's custom-scheme web
+  // view may not); without them the tab's sessionStorage copy is used.
+  var cookiesWork = (function () {
     try {
-      var domain = sharedDomain();
-      document.cookie = COOKIE + '=' + value + '; Path=/; Max-Age=' + MAX_AGE + '; SameSite=Lax' +
-        (domain ? '; Domain=' + domain : '') + (location.protocol === 'https:' ? '; Secure' : '');
+      document.cookie = 'mini_probe=1' + cookieAttrs(10);
+      var ok = readCookie('mini_probe') === '1';
+      document.cookie = 'mini_probe=' + cookieAttrs(0);
+      return ok;
+    } catch (e) { return false; }
+  }());
+
+  function readShared() {
+    var value = readCookie(COOKIE);
+    return value === 'light' || value === 'dark' ? value : null;
+  }
+
+  function readSession() {
+    try {
+      var value = sessionStorage.getItem(KEY);
+      return value === 'light' || value === 'dark' ? value : null;
+    } catch (e) { return null; }
+  }
+
+  function writeOverride(value) {
+    try {
+      // A new pick starts a fresh 6 hours; "system" removes the override.
+      document.cookie = COOKIE + '=' + (value === 'system' ? '' : value) + cookieAttrs(value === 'system' ? 0 : MAX_AGE);
     } catch (e) { /* not saved, still applied */ }
-  }
-
-  function writeLocal(value) {
-    try { localStorage.setItem(KEY, value); } catch (e) { /* storage unavailable */ }
-  }
-
-  function read() {
-    var shared = readCookie();
-    if (shared) {
-      writeCookie(shared);  // renew, so it never runs out while in use
-      writeLocal(shared);
-      return shared;
-    }
-    var local = readLocal();
-    // Seed the shared cookie with an app's old light or dark choice. "system"
-    // is the default anyway, so it doesn't claim the cookie for everyone.
-    if (local !== 'system') writeCookie(local);
-    return local;
-  }
-
-  function readLocal() {
     try {
-      var saved = localStorage.getItem(KEY);
-      if (MODES.indexOf(saved) >= 0) return saved;
-      var legacyKey = script && script.getAttribute('data-legacy-key');
-      if (legacyKey) {
-        var raw = localStorage.getItem(legacyKey);
-        var value = raw;
-        try { var parsed = JSON.parse(raw); value = parsed && typeof parsed === 'object' ? parsed.theme : parsed; } catch (e) { /* plain string */ }
-        if (MODES.indexOf(value) >= 0) {
-          localStorage.setItem(KEY, value);
-          return value;
-        }
+      if (value === 'system') sessionStorage.removeItem(KEY);
+      else sessionStorage.setItem(KEY, value);
+    } catch (e) { /* storage unavailable */ }
+  }
+
+  // Remove what 1.4.0 kept for 400 days, so an old pick can't pin every app.
+  function forgetOld() {
+    try {
+      if (readCookie(OLD_COOKIE) !== null) {
+        document.cookie = OLD_COOKIE + '=' + cookieAttrs(0);
+        if (sharedDomain()) document.cookie = OLD_COOKIE + '=; Path=/; Max-Age=0';  // a host-only copy too
       }
-    } catch (e) { /* storage unavailable: follow the system */ }
-    return 'system';
+    } catch (e) { /* nothing to remove */ }
+    try { localStorage.removeItem(OLD_KEY); } catch (e) { /* storage unavailable */ }
+  }
+
+  // The mode to show now: a live override, else the device.
+  function read() {
+    if (cookiesWork) return readShared() || 'system';
+    return readSession() || 'system';
   }
 
   function resolved() {
@@ -180,10 +191,7 @@
   function set(next) {
     if (MODES.indexOf(next) < 0) next = 'system';
     mode = next;
-    // "system" is stored too, so an old app setting is never migrated again
-    // and the choice reaches every app.
-    writeCookie(mode);
-    writeLocal(mode);
+    writeOverride(mode);
     apply(true);
   }
 
@@ -290,6 +298,7 @@
     add: function (group, rows) { help.groups.push([group, rows]); if (dialog) build(); }
   };
 
+  forgetOld();
   mode = read();
   apply(false);
 
@@ -299,18 +308,13 @@
     else if (media.addListener) media.addListener(onSystemChange);
   }
 
-  // Another tab of the same app changed the theme.
-  window.addEventListener('storage', function (e) {
-    if (e.key === KEY || e.key === null) { mode = read(); apply(true); }
-  });
-
-  // Another app changed the shared choice: pick it up when this tab comes
-  // back into view (or at once where the browser reports cookie changes).
+  // Another app changed or cleared the override, or it lapsed: pick that up
+  // when this tab comes back into view (or at once where the browser reports
+  // cookie changes).
   function recheck() {
-    var shared = readCookie();
-    if (!shared || shared === mode) return;
-    mode = shared;
-    writeLocal(mode);
+    var next = read();
+    if (next === mode) return;
+    mode = next;
     apply(true);
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) recheck(); });
