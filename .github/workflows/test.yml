@@ -1,0 +1,44 @@
+name: test
+on:
+  # Pushes to main, plus every PR (a plain "push:" ran every branch push, and
+  # PR pushes twice). Changes that only touch docs (Markdown, docs/, the
+  # licence, Dependabot's config) skip the run: nothing in them is tested.
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE*', '.github/dependabot.yml', '.gitignore']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE*', '.github/dependabot.yml', '.gitignore']
+  workflow_dispatch:
+
+# A newer push to the same PR (or to main) cancels the run still going for
+# the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+# The jobs only read the code; the token can't write to the repo.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # npm's download cache (wrangler), kept a week, so most runs don't download it again.
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Cache npm downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ steps.week.outputs.week }}
+      - name: Shared style and kit check (mini-apps-shared)
+        run: node .github/mini-style-check.mjs
+      - name: Unit, API contract and storage tests
+        run: npm test
+      - name: Wrangler dry run (Workers Builds only builds main)
+        run: npx --yes --prefer-offline wrangler@4 deploy --dry-run --outdir /tmp/dry

@@ -1,0 +1,18 @@
+# Weekly dependency updates (GitHub Actions only: this repo has no npm packages), grouped so each week opens at most one PR per kind.
+# Minor and patch updates merge themselves once CI passes
+# (.github/workflows/dependabot-merge.yml). Major updates come as a separate PR
+# for review. Dependabot waits 3 days after a release before proposing it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Australia/Melbourne
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+      major:
+        update-types: [major]

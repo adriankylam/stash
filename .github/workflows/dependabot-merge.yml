@@ -1,0 +1,77 @@
+# Merges Dependabot's minor and patch updates once CI has passed, so they don't
+# pile up. Major updates stay open for a person to review.
+#
+# GitHub's own "auto-merge" button needs GitHub Pro for private repos, so this
+# does the same job: it runs each time a CI workflow below finishes, and does
+# nothing unless that run was for a Dependabot branch and passed. It then merges
+# only if every Actions run on the PR's latest commit passed, the commit is
+# Dependabot's own, and every update in it is semver minor or patch.
+name: Dependabot merge
+
+on:
+  workflow_run:
+    # The CI workflows that run on Dependabot's PRs, by their "name:".
+    workflows: [test]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: dependabot-merge-${{ github.event.workflow_run.head_branch }}
+
+jobs:
+  merge:
+    # Skipped jobs use no Actions minutes, so runs for main and other branches cost nothing.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SELF: ${{ github.workflow }}
+    steps:
+      - name: Merge if minor or patch and CI is green
+        run: |
+          set -euo pipefail
+
+          pr=$(gh api "repos/$REPO/pulls?state=open&head=$OWNER:$BRANCH" --jq '.[0]')
+          if [ -z "$pr" ] || [ "$pr" = "null" ]; then echo "No open PR for $BRANCH."; exit 0; fi
+          num=$(jq -r .number <<<"$pr")
+          if [ "$(jq -r .user.login <<<"$pr")" != "dependabot[bot]" ]; then echo "PR #$num isn't Dependabot's."; exit 0; fi
+          if [ "$(jq -r .head.sha <<<"$pr")" != "$SHA" ]; then echo "PR #$num has a newer commit; its own CI run decides."; exit 0; fi
+
+          # The head commit must be Dependabot's, untouched by anyone else.
+          commit=$(gh api "repos/$REPO/commits/$SHA")
+          if [ "$(jq -r '.author.login // ""' <<<"$commit")" != "dependabot[bot]" ]; then
+            echo "PR #$num has commits from someone else; leaving it for review."; exit 0
+          fi
+
+          # Dependabot lists each update's type in the commit message.
+          types=$(jq -r .commit.message <<<"$commit" | sed -n 's/^ *update-type: *//p' | sort -u)
+          if [ -z "$types" ]; then echo "PR #$num lists no update types; leaving it for review."; exit 0; fi
+          if grep -qv -E '^version-update:semver-(minor|patch)$' <<<"$types"; then
+            echo "PR #$num has a major (or unknown) update: $(tr '\n' ' ' <<<"$types"). Leaving it for review."; exit 0
+          fi
+
+          # Every other Actions run on this commit must have finished and passed.
+          runs=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
+            --jq "[.workflow_runs[] | select(.name != \"$SELF\")]")
+          if [ "$(jq length <<<"$runs")" = 0 ]; then echo "No CI runs found."; exit 0; fi
+          pending=$(jq -r '[.[] | select(.status != "completed")] | length' <<<"$runs")
+          if [ "$pending" != 0 ]; then echo "$pending run(s) still going; the last one to finish merges."; exit 0; fi
+          bad=$(jq -r '[.[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | .name] | join(", ")' <<<"$runs")
+          if [ -n "$bad" ]; then echo "Not merging PR #$num: $bad did not pass."; exit 0; fi
+
+          # sha= makes GitHub refuse the merge if the branch moved since CI ran.
+          gh api -X PUT "repos/$REPO/pulls/$num/merge" -f merge_method=squash -f sha="$SHA" >/dev/null
+          echo "Merged PR #$num ($(tr '\n' ' ' <<<"$types"))."
+          gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" >/dev/null 2>&1 || true
