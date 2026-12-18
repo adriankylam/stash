@@ -224,6 +224,25 @@ export const MIGRATIONS = [
       PRIMARY KEY (class_id, item_id))`,
     `CREATE INDEX IF NOT EXISTS tax_assign_tax ON tax_assign(taxonomy_id)`,
   ],
+  // 3: subscriptions. A bill can be a subscription with renewal details; Kennel's 8 AM job
+  // reads the reminders due (StashSubs in src/worker.js) and sends them as Howl alerts.
+  //   kind: 'bill' | 'subscription'. remind: '' = the usual days, 'off', or days like '14,7,1'.
+  //   cancel_days: notice needed to cancel (reminders count to that deadline instead).
+  //   trial_end: a free trial's last day. auto_renew: 0 = renew by hand. tag: e.g. 'tech'
+  //   (Kennel's Renewals page shows those). ext_id: where it was moved from (kennel:<id>).
+  //   price_seen: the payment whose price change was last alerted.
+  [
+    `ALTER TABLE bills ADD COLUMN kind TEXT NOT NULL DEFAULT 'bill'`,
+    `ALTER TABLE bills ADD COLUMN remind TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE bills ADD COLUMN cancel_days INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE bills ADD COLUMN trial_end TEXT`,
+    `ALTER TABLE bills ADD COLUMN auto_renew INTEGER NOT NULL DEFAULT 1`,
+    `ALTER TABLE bills ADD COLUMN url TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE bills ADD COLUMN tag TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE bills ADD COLUMN ext_id TEXT`,
+    `ALTER TABLE bills ADD COLUMN price_seen TEXT`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS bills_ext ON bills(ext_id) WHERE ext_id IS NOT NULL`,
+  ],
 ];
 
 let ready = null; // per isolate: the schema check runs once

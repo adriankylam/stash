@@ -349,3 +349,8 @@ i.sw.c4 { background: var(--c4); } i.sw.c5 { background: var(--c5); } i.sw.c6 { 
 @media print {
   .sx-side, .sx-topbar, .sx-fab, .sx-filters, .sx-bulk, .mini-apps { display: none !important; }
 }
+
+/* Subscriptions (planning.js) */
+.sx-sub { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sx-sub[hidden] { display: none; }
+.sx-tag { display: inline-block; padding: 0 .45em; border-radius: 999px; background: color-mix(in srgb, var(--mini-accent) 14%, transparent); color: var(--mini-accent); font-weight: 600; font-size: .85em; }

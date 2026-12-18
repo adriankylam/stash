@@ -8,6 +8,8 @@ import { verifyAccess, signinReason, reasonCode } from './lib/access.js';
 import { ensureSchema } from './db.js';
 import { makeApi } from './api.js';
 import { recordTime } from './lib/timespent.js';
+import { WorkerEntrypoint } from 'cloudflare:workers';
+import { subscriptionAlerts, subscriptionList, importRenewals } from './subs.js';
 
 const api = makeApi();
 // What an Access service token (a future dashboard) may read.
@@ -62,6 +64,15 @@ export async function handle(request, env, ctx, { apiImpl = api } = {}) {
   }
   const res = await apiImpl(request, env, { ...ctx, who });
   return res || error(404, 'not_found', 'Not found');
+}
+
+// For Kennel only (its STASH service binding; nothing on the internet can reach this):
+// subscription reminders for its 8 AM Howl alert, its Renewals page, and moving its old list.
+export class StashSubs extends WorkerEntrypoint {
+  async alerts(opts = {}) { await ensureSchema(this.env.DB); return subscriptionAlerts(this.env, { mark: opts.mark !== false }); }
+  async list(opts = {}) { await ensureSchema(this.env.DB); return subscriptionList(this.env, { tag: opts.tag || '' }); }
+  async importRenewals(items) { await ensureSchema(this.env.DB); return importRenewals(this.env, items); }
+  async fetch() { return error(404, 'not_found', 'Use the RPC methods'); }
 }
 
 export default {

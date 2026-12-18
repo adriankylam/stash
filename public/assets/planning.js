@@ -2,6 +2,7 @@
 import { $, $$, h, esc, money, dateText, monthText, meter, toast, dialog, toCents, centsText, confirmBox, ICONS, wireTips } from './ui.js';
 import { S, L, api, attempt, reload, go, base, today, catName, catOptions, acctOptions } from './app.js';
 import { addMonth, FREQS } from './dates.js';
+import { remindDays } from './subs.js';
 import { budgetedSpend } from './views.js';
 
 const FREQ_LABEL = { daily: 'day', weekly: 'week', fortnightly: 'fortnight', monthly: 'month', quarterly: 'quarter', yearly: 'year' };
@@ -102,15 +103,32 @@ export async function bills() {
       return `<li class="sx-card bill${b.active ? '' : ' off'}"><button type="button" class="sx-card-btn" data-edit="${b.id}">
         <span class="t">${esc(b.name)}</span>
         <span class="num">${esc(b.amount_min === b.amount_max ? money(b.amount_max, base()) : `${money(b.amount_min, base(), { whole: true })} to ${money(b.amount_max, base(), { whole: true })}`)}</span>
-        <span class="muted small">${esc(freqText(b.freq, b.every))}${st && st.next ? ` · next ${esc(dateText(st.next, { today: today() }))}` : b.active ? '' : ' · paused'}${b.category_id ? ` · ${esc(catName(b.category_id))}` : ''}</span></button>
+        <span class="muted small">${esc(freqText(b.freq, b.every))}${st && st.next ? ` · ${b.kind === 'subscription' && b.auto_renew !== 0 ? 'renews' : 'next'} ${esc(dateText(st.next, { today: today() }))}` : b.active ? '' : ' · paused'}${b.category_id ? ` · ${esc(catName(b.category_id))}` : ''}</span>
+        ${subLine(b, b.kind === 'subscription' && res.prices && res.prices[b.id])}</button>
         <div class="sx-dues">${recent.map((d) => `<a class="due ${d.state}" href="${d.txn_id ? '#/tx?bill=' + b.id : '#/bills'}" data-tip="${esc(`<b>${esc(dateText(d.date, { year: true }))}</b><div>${d.state === 'paid' ? `Paid ${esc(money(d.amount, base()))}` : d.state === 'missed' ? 'No payment found' : 'Coming up'}</div>`)}">${d.state === 'paid' ? ICONS.check : ''}<span>${esc(dateText(d.date))}</span><span class="sr">${d.state}</span></a>`).join('')}</div></li>`;
     }).join('')}</ul>
+    ${res.bills.some((b) => b.kind === 'subscription') ? '<p class="muted small">Subscription reminders come to your phone as Howl alerts with Kennel\'s 8 AM check: 7 and 1 days before a renewal every 3 months or more, 3 and 1 days before and on the day a free trial ends, and when a payment\'s price changes. Change the days on each subscription.</p>' : ''}
     ${res.bills.length ? '<p class="muted small">Payments are linked to a bill when the payee or description contains the bill\'s match text and the amount is in range, or when you pick the bill on a transaction. A due date counts as paid by a payment within 10 days of it, and as missed 3 days after it passes.</p>' : '<p class="muted">Add your regular bills and subscriptions (rent, power, phone, streaming) to see what is coming up and spot a missed payment.</p>'}
   </div>`);
   wireTips(el);
   el.querySelector('[data-new]').onclick = () => editBill(null);
   el.addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) editBill(res.bills.find((x) => x.id === b.dataset.edit)); });
   return el;
+}
+
+// Under a subscription: trial end, reminder days, tag, and a price change.
+function subLine(b, pc) {
+  const bits = [];
+  if (b.kind === 'subscription') {
+    if (b.trial_end && b.trial_end >= today()) bits.push(`Free trial ends ${dateText(b.trial_end, { today: today() })}`);
+    if (b.cancel_days) bits.push(`${b.cancel_days} days' notice to cancel`);
+    const days = remindDays(b);
+    bits.push(days.length ? `Reminders ${days.map((d) => (d ? `${d}d` : 'on the day')).join(', ')}` : 'No renewal reminders');
+    if (b.auto_renew === 0) bits.push('Renew by hand');
+  }
+  if (b.tag) bits.push(`#${b.tag}`);
+  const price = pc ? `<span class="small ${pc.to > pc.from ? 'neg' : 'pos'}">Price ${pc.to > pc.from ? 'up' : 'down'}: ${esc(money(pc.from, base()))} → ${esc(money(pc.to, base()))} on ${esc(dateText(pc.date))}</span>` : '';
+  return (bits.length ? `<span class="muted small">${b.kind === 'subscription' ? '<span class="sx-tag">Subscription</span> ' : ''}${esc(bits.join(' · '))}</span>` : '') + price;
 }
 
 function monthly(b) {
@@ -123,7 +141,7 @@ function editBill(b) {
   const isNew = !b;
   b = b || { freq: 'monthly', every: 1, anchor: today(), active: 1, match: '' };
   const dlg = dialog({
-    title: isNew ? 'New bill' : `Edit ${b.name}`,
+    title: isNew ? 'New bill or subscription' : `Edit ${b.name}`,
     body: `<div class="sx-form">
       <label class="field">Name<input name="name" maxlength="80" value="${esc(b.name || '')}" placeholder="e.g. Netflix"></label>
       <div class="row2"><label class="field">Amount (lowest)<input name="min" inputmode="decimal" value="${esc(centsText(b.amount_min))}"></label>
@@ -135,6 +153,15 @@ function editBill(b) {
       <label class="field">Match payments containing<input name="match" maxlength="80" value="${esc(b.match)}" placeholder="Defaults to the name"></label>
       <div class="row2"><label class="field">Category<select name="category_id">${catOptions('expense', b.category_id)}</select></label>
       <label class="field">Paid from<select name="account_id">${acctOptions(b.account_id, { none: 'Any account' })}</select></label></div>
+      <label class="sx-switch"><input type="checkbox" name="sub"${b.kind === 'subscription' ? ' checked' : ''}> Subscription (renewal reminders on your phone)</label>
+      <fieldset class="sx-sub"${b.kind === 'subscription' ? '' : ' hidden'}><legend class="sr">Subscription</legend>
+      <div class="row2"><label class="field">Remind me, days before<input name="remind" maxlength="40" value="${esc(b.remind === 'off' ? 'off' : b.remind || '')}" placeholder="Usual: 7, 1 (yearly)"></label>
+      <label class="field">Notice to cancel (days)<input name="cancel_days" type="number" min="0" max="365" value="${b.cancel_days || 0}"></label></div>
+      <div class="row2"><label class="field">Free trial ends<input type="date" name="trial_end" value="${esc(b.trial_end || '')}"></label>
+      <label class="field">Tag<input name="tag" maxlength="30" value="${esc(b.tag || '')}" placeholder="e.g. tech"></label></div>
+      <label class="field">Website (to manage or cancel)<input name="url" maxlength="300" inputmode="url" value="${esc(b.url || '')}" placeholder="https://"></label>
+      <label class="sx-switch"><input type="checkbox" name="auto_renew"${b.auto_renew === 0 ? '' : ' checked'}> Renews by itself</label>
+      <p class="muted small">Write <b>off</b> for no renewal reminders. "Tech" ones also show in Kennel's Renewals.</p></fieldset>
       ${isNew ? '' : `<label class="sx-switch"><input type="checkbox" name="active"${b.active ? ' checked' : ''}> Active</label>`}
       <label class="field">Notes<textarea name="notes" rows="2">${esc(b.notes || '')}</textarea></label></div>`,
     actions: `${isNew ? '' : `<button type="button" class="btn danger" data-del>Delete</button><a class="btn ghost" href="#/tx?bill=${b.id}">Payments</a>`}<span class="grow"></span><button type="button" class="btn primary" data-ok>Save</button>`,
@@ -147,12 +174,18 @@ function editBill(b) {
     const body = { name: v('name'), amount_min: min, amount_max: max, freq: v('freq'), every: Number(v('every')) || 1, anchor: v('anchor'), end_date: v('end_date') || null,
       match: v('match') || v('name'), category_id: v('category_id') || null, account_id: v('account_id') || null, notes: dlg.body.querySelector('[name=notes]').value };
     if (!isNew) body.active = dlg.body.querySelector('[name=active]').checked;
+    const sub = dlg.body.querySelector('[name=sub]').checked;
+    body.kind = sub ? 'subscription' : 'bill';
+    body.tag = v('tag');
+    if (sub) Object.assign(body, { remind: v('remind'), cancel_days: Number(v('cancel_days')) || 0, trial_end: v('trial_end') || null, url: v('url'), auto_renew: dlg.body.querySelector('[name=auto_renew]').checked });
     if (await attempt(() => (isNew ? api('POST', '/bills', body) : api('PATCH', `/bills/${b.id}`, body)), 'Saved')) {
       dlg.close();
       if (isNew && await confirmBox('Link past payments that match this bill? Rules can do this too.', { ok: 'Link them', danger: false })) await linkPast(body);
       await reload();
     }
   };
+  const subBox = dlg.body.querySelector('[name=sub]');
+  subBox.onchange = () => { dlg.body.querySelector('.sx-sub').hidden = !subBox.checked; };
   const del = dlg.el.querySelector('[data-del]');
   if (del) del.onclick = async () => { if (await confirmBox(`Delete ${b.name}? Its payments stay, unlinked.`) && await attempt(() => api('DELETE', `/bills/${b.id}`), 'Deleted')) { dlg.close(); await reload(); } };
   const ghost = dlg.el.querySelector('a.btn.ghost');

@@ -17,7 +17,10 @@ export async function seed(env, { months = 12, end = new Date().toISOString().sl
   for (const [n, b] of Object.entries(budgets)) await must('PATCH', `/api/v1/categories/${cat(n)}`, { budget: b, rollover: n === 'Clothing' });
   await must('POST', '/api/v1/rules', { name: 'Supermarkets', conditions: [{ field: 'payee', op: 'regex', value: 'woolworths|coles|aldi' }], actions: [{ type: 'category', value: cat('Groceries') }] });
   await must('POST', '/api/v1/rules', { name: 'Coffee', conditions: [{ field: 'payee', op: 'contains', value: 'cafe' }, { field: 'amount', op: 'lt', value: '1000' }], actions: [{ type: 'category', value: cat('Coffee') }] });
-  await must('POST', '/api/v1/bills', { name: 'Netflix', amount_min: 1899, freq: 'monthly', anchor: `${start}-14`, category_id: cat('Subscriptions') });
+  await must('POST', '/api/v1/bills', { name: 'Netflix', amount_min: 1899, amount_max: 2299, freq: 'monthly', anchor: `${start}-14`, category_id: cat('Subscriptions'), kind: 'subscription', url: 'netflix.com/account' });
+  const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  await must('POST', '/api/v1/bills', { name: 'Microsoft 365', amount_min: 13900, freq: 'yearly', anchor: inDays(7), category_id: cat('Subscriptions'), kind: 'subscription', tag: 'tech', url: 'account.microsoft.com/services' });
+  await must('POST', '/api/v1/bills', { name: 'Disney+', amount_min: 1599, freq: 'monthly', anchor: inDays(3), category_id: cat('Subscriptions'), kind: 'subscription', trial_end: inDays(2), cancel_days: 0 });
   await must('POST', '/api/v1/bills', { name: 'Power', amount_min: 11000, amount_max: 19000, freq: 'monthly', anchor: `${start}-22`, match: 'power co', category_id: cat('Electricity') });
   await must('POST', '/api/v1/bills', { name: 'Internet', amount_min: 7900, freq: 'monthly', anchor: `${start}-03`, match: 'nbn', category_id: cat('Internet') });
   const japan = await must('POST', '/api/v1/goals', { name: 'Japan trip', target: 800000, account_id: saver.id, target_date: `${addMonth(end, 8)}-01` });
@@ -38,7 +41,7 @@ export async function seed(env, { months = 12, end = new Date().toISOString().sl
     add(2, { kind: 'expense', account_id: everyday.id, amount: 230000, payee: 'Real Estate Agent', category_id: cat('Rent or mortgage') });
     add(16, { kind: 'expense', account_id: everyday.id, amount: 230000, payee: 'Real Estate Agent', category_id: cat('Rent or mortgage') });
     add(3, { kind: 'expense', account_id: everyday.id, amount: 7900, payee: 'NBN Provider' });
-    add(14, { kind: 'expense', account_id: card.id, amount: 1899, payee: 'Netflix' });
+    add(14, { kind: 'expense', account_id: card.id, amount: m < end ? 1899 : 2299, payee: 'Netflix' });
     add(22, { kind: 'expense', account_id: everyday.id, amount: 11000 + Math.round(rnd() * 7000), payee: 'Power Co' });
     add(5, { kind: 'transfer', account_id: everyday.id, to_account_id: saver.id, amount: 100000, payee: 'Savings', goal_id: japan.id });
     add(20, { kind: 'transfer', account_id: everyday.id, to_account_id: card.id, amount: 90000, payee: 'Card payment' });

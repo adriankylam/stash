@@ -8,6 +8,8 @@ import {
 } from './ledger.js';
 import { refreshFx, loadFx } from './fx.js';
 import { budgetMonth, billsFor, checkSchedule, catchUpRecurring } from './plan.js';
+import { cleanRemind } from '../public/assets/subs.js';
+import { priceChanges } from './subs.js';
 import { importRows, importLedger, exportAll, exportCsv, restoreRows, TABLES } from './imports.js';
 import { upAccounts, upLink, upSync } from './up.js';
 import { investRoutes } from './invest.js';
@@ -172,7 +174,8 @@ const goals = crud({
 
 const bills = crud({
   table: 'bills',
-  fields: ['name', 'amount_min', 'amount_max', 'freq', 'every', 'anchor', 'end_date', 'account_id', 'category_id', 'match', 'active', 'notes'],
+  fields: ['name', 'amount_min', 'amount_max', 'freq', 'every', 'anchor', 'end_date', 'account_id', 'category_id', 'match', 'active', 'notes',
+    'kind', 'remind', 'cancel_days', 'trial_end', 'auto_renew', 'url', 'tag'],
   order: 'name',
   async check(input, old) {
     const row = pick(input, old, {
@@ -180,6 +183,12 @@ const bills = crud({
       amount_max: (v) => { const c = centsOrNull(v); return c == null || c < 0 ? undefined : c; },
       anchor: req((v) => (isDate(v) ? v : undefined)), account_id: optId, category_id: optId, match: (v) => str(v, 80),
       active: flag, notes: optText(2000),
+      // Subscription details (src/subs.js, public/assets/subs.js).
+      kind: (v) => (['bill', 'subscription'].includes(v) ? v : undefined), remind: cleanRemind,
+      cancel_days: (v) => { const n = Number(v || 0); return Number.isInteger(n) && n >= 0 && n <= 365 ? n : undefined; },
+      trial_end: optDate, auto_renew: flag,
+      url: (v) => { const t = str(v, 300); return !t ? '' : /^https:\/\/[^\s<>"]+$/i.test(t) ? t : /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s<>"]*)?$/i.test(t) ? `https://${t}` : undefined; },
+      tag: (v) => str(v, 30).toLowerCase(),
     });
     Object.assign(row, checkSchedule(input, { partial: !!old }));
     if (!old && row.amount_max == null) row.amount_max = row.amount_min;
@@ -740,7 +749,8 @@ export function makeApi() {
       const today = todayIn(s.tz);
       const from = isDate(url.searchParams.get('from')) ? url.searchParams.get('from') : addDays(today, -40);
       const to = isDate(url.searchParams.get('to')) ? url.searchParams.get('to') : addDays(today, 45);
-      return ok(await billsFor(env, from, to, today));
+      const [res, prices] = await Promise.all([billsFor(env, from, to, today), priceChanges(env, today)]);
+      return ok({ ...res, prices, today });
     }),
     'POST /api/v1/bills': B.create,
     'PATCH /api/v1/bills/:id': B.update,

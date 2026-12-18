@@ -48,7 +48,7 @@ the columns on the import screen and save the layout.
 
 ```sh
 npm test                      # API and parser tests (Node 22+, no packages)
-DEMO=1 node .github/serve.mjs # http://localhost:8787 with made-up demo data
+DEMO=1 node --import ./tests/cf-shim.mjs .github/serve.mjs # http://localhost:8787 with made-up demo data
 npm run check                 # style check, kit check, wrangler dry run
 ```
 
