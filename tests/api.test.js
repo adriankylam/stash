@@ -83,7 +83,9 @@ test('rules, bills and payee memory fill in new transactions', async () => {
   assert.equal(s.kind, 'transfer');
   assert.equal((await acct(api, save.id)).balance, 20000);
   const status = (await api('GET', '/api/v1/bills?from=2026-10-01&to=2026-12-31')).data.status[0];
-  assert.deepEqual(status.due.map((d) => d.state), ['missed', 'paid', 'due'].slice(0, status.due.length).map((x, i) => (i === 0 ? status.due[0].state : x)));
+  // 15 Dec is 'due' until that day passes, then 'missed': the test must not depend on today's date.
+  const dec15 = new Date().toISOString().slice(0, 10) > '2026-12-15' ? 'missed' : 'due';
+  assert.deepEqual(status.due.map((d) => d.state), ['missed', 'paid', dec15].slice(0, status.due.length).map((x, i) => (i === 0 ? status.due[0].state : x)));
   assert.equal(status.due.find((d) => d.date === '2026-11-15').state, 'paid');
 });
 
