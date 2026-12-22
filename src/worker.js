@@ -7,6 +7,7 @@ import { error } from './lib/http.js';
 import { verifyAccess, signinReason, reasonCode } from './lib/access.js';
 import { ensureSchema } from './db.js';
 import { makeApi } from './api.js';
+import { isLocal, ownPage, limited } from './lib/web.js';
 import { recordTime } from './lib/timespent.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { subscriptionAlerts, subscriptionList, importRenewals } from './subs.js';
@@ -15,23 +16,8 @@ const api = makeApi();
 // What an Access service token (a future dashboard) may read.
 const SERVICE_READS = /^\/api\/v1\/health\/?$/;
 
-function isLocal(url) {
-  return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-}
-
-// Writes must come from this site's own page: same origin, a custom header, and JSON
-// (file uploads send the file's own type instead).
-function writeGuard(request, url) {
-  const origin = request.headers.get('origin');
-  const site = request.headers.get('sec-fetch-site');
-  if (origin && origin !== url.origin) return false;
-  if (!origin && site && site !== 'same-origin') return false;
-  if (request.headers.get('x-stash') !== '1') return false;
-  if (url.pathname === '/api/v1/files') return true;
-  const type = request.headers.get('content-type');
-  if (type && !/^application\/json\b/i.test(type)) return false;
-  return true;
-}
+// Writes must come from Stash's own page. File uploads send the file's own type instead of JSON.
+const writeGuard = (request, url) => ownPage(request, url, 'x-stash', { anyType: url.pathname === '/api/v1/files' });
 
 export async function handle(request, env, ctx, { apiImpl = api } = {}) {
   const url = new URL(request.url);
@@ -52,10 +38,8 @@ export async function handle(request, env, ctx, { apiImpl = api } = {}) {
   if (who === 'service' && (write || !SERVICE_READS.test(url.pathname))) return error(403, 'read_only', 'This token can only read health');
   if (write && !writeGuard(request, url)) return error(403, 'cross_site', 'Changes must come from the Stash page');
 
-  if (env.API_LIMIT) {
-    const { success } = await env.API_LIMIT.limit({ key: `api:${who}` });
-    if (!success) return error(429, 'rate_limited', 'Too many requests. Slow down a little.', { headers: { 'retry-after': '60' } });
-  }
+  const slow = await limited(env.API_LIMIT, `api:${who}`);
+  if (slow) return slow;
   if (url.pathname === '/api/v1/time') return recordTime(request, env, 'stash', who);
 
   try { await ensureSchema(env.DB); } catch (err) {
