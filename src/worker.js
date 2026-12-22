@@ -8,6 +8,7 @@ import { verifyAccess, signinReason, reasonCode } from './lib/access.js';
 import { ensureSchema } from './db.js';
 import { makeApi } from './api.js';
 import { isLocal, ownPage, limited } from './lib/web.js';
+import { stashToday } from './today.js';
 import { recordTime } from './lib/timespent.js';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { subscriptionAlerts, subscriptionList, importRenewals } from './subs.js';
@@ -56,6 +57,8 @@ export class StashSubs extends WorkerEntrypoint {
   async alerts(opts = {}) { await ensureSchema(this.env.DB); return subscriptionAlerts(this.env, { mark: opts.mark !== false }); }
   async list(opts = {}) { await ensureSchema(this.env.DB); return subscriptionList(this.env, { tag: opts.tag || '' }); }
   async importRenewals(items) { await ensureSchema(this.env.DB); return importRenewals(this.env, items); }
+  // The homepage's Stash card (src/today.js).
+  async today() { await ensureSchema(this.env.DB); return stashToday(this.env.DB); }
   async fetch() { return error(404, 'not_found', 'Use the RPC methods'); }
 }
 
